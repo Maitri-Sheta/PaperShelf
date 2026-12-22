@@ -1,15 +1,16 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <title>About PaperShelf</title>
-</head>
-<body>
+{% extends "base.html" %}
+
+{% block title %}
+About | PaperShelf
+{% endblock %}
+
+{% block content %}
 
     <h1>About PaperShelf</h1>
 
-    <p>A platform for managing and understanding research papers.</p>
+    <p>
+        PaperShelf helps researchers organize,
+        understand and explore research papers.
+    </p>
 
-    <a href="{{ url_for('home') }}">Back to Home</a>
-
-</body>
-</html>
+{% endblock %}
