@@ -1,13 +1,20 @@
 
-from contextlib import closing
 from datetime import date
 
-from flask import Flask, render_template, request, abort, redirect, url_for
-from database import DATABASE, get_db_connection, init_db
+from flask import (
+    Flask, render_template, request,
+    abort, redirect, url_for
+)
+
+from models import db, Paper
+
 
 app = Flask(__name__)
-app.config["DATABASE"] = str(DATABASE)
-init_db(app.config["DATABASE"])
+
+app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///papershelf.db"
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+db.init_app(app)
 
 
 @app.route("/")
@@ -26,20 +33,18 @@ def papers():
 
     query = request.args.get("q", "").strip()
 
-    with closing(get_db_connection(app.config["DATABASE"])) as conn:
-        if query:
-            all_papers = conn.execute(
-                """
-                SELECT * FROM papers
-                WHERE title LIKE ? OR category LIKE ?
-                ORDER BY id DESC
-                """,
-                (f"%{query}%", f"%{query}%")
-            ).fetchall()
-        else:
-            all_papers = conn.execute(
-                "SELECT * FROM papers ORDER BY id DESC"
-            ).fetchall()
+    if query:
+        all_papers = Paper.query.filter(
+            db.or_(
+                Paper.title.ilike(f"%{query}%"),
+                Paper.category.ilike(f"%{query}%")
+            )
+        ).order_by(Paper.id.desc()).all()
+
+    else:
+        all_papers = Paper.query.order_by(
+            Paper.id.desc()
+        ).all()
 
     return render_template(
         "papers.html",
@@ -52,11 +57,7 @@ def papers():
 @app.route("/papers/<int:paper_id>")
 def paper_details(paper_id):
 
-    with closing(get_db_connection(app.config["DATABASE"])) as conn:
-        paper = conn.execute(
-            "SELECT * FROM papers WHERE id = ?",
-            (paper_id,)
-        ).fetchone()
+    paper = db.session.get(Paper, paper_id)
 
     if paper is None:
         abort(404)
@@ -80,24 +81,30 @@ def add_paper():
         abstract = request.form.get("abstract", "").strip()
 
         errors = []
+
         if not title:
             errors.append("Enter a paper title.")
+
         if not category:
             errors.append("Enter a category.")
+
         if not author:
             errors.append("Enter the author.")
+
         if not abstract:
             errors.append("Enter an abstract.")
 
         try:
             year = int(year)
-        except ValueError:
+        except (ValueError, TypeError):
             errors.append("Enter a valid publication year.")
             year = None
 
-        if year is not None and not 1900 <= year <= date.today().year:
+        current_year = date.today().year
+
+        if year is not None and not 1900 <= year <= current_year:
             errors.append(
-                f"Year must be between 1900 and {date.today().year}."
+                f"Year must be between 1900 and {current_year}."
             )
 
         if errors:
@@ -105,25 +112,27 @@ def add_paper():
                 "add_paper.html",
                 errors=errors,
                 form_data=request.form,
-                current_year=date.today().year
+                current_year=current_year
             ), 400
 
-        with closing(get_db_connection(app.config["DATABASE"])) as conn:
-            with conn:
-                cursor = conn.execute(
-                    """
-                    INSERT INTO papers (title, category, author, year, abstract)
-                    VALUES (?, ?, ?, ?, ?)
-                    """,
-                    (title, category, author, year, abstract)
-                )
-                paper_id = cursor.lastrowid
+        paper = Paper(
+            title=title,
+            category=category,
+            author=author,
+            year=year,
+            abstract=abstract
+        )
 
-        if paper_id is None:
-            raise RuntimeError("The paper was saved without a database ID.")
+        try:
+            db.session.add(paper)
+            db.session.commit()
+
+        except Exception:
+            db.session.rollback()
+            raise
 
         return redirect(
-            url_for("paper_details", paper_id=paper_id),
+            url_for("paper_details", paper_id=paper.id),
             code=303
         )
 
@@ -136,4 +145,8 @@ def add_paper():
 
 
 if __name__ == "__main__":
+
+    with app.app_context():
+        db.create_all()
+
     app.run(debug=True)
