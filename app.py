@@ -1,35 +1,13 @@
-from flask import Flask, render_template, request, abort, redirect, url_for
+
+from contextlib import closing
 from datetime import date
 
+from flask import Flask, render_template, request, abort, redirect, url_for
+from database import DATABASE, get_db_connection, init_db
+
 app = Flask(__name__)
-
-
-PAPERS = [
-    {
-        "id": 1,
-        "title": "Introduction to Machine Learning",
-        "category": "Machine Learning",
-        "author": "Author A",
-        "year": 2023,
-        "abstract": "A study of supervised and unsupervised learning."
-    },
-    {
-        "id": 2,
-        "title": "Neural Network Architectures",
-        "category": "Deep Learning",
-        "author": "Author B",
-        "year": 2024,
-        "abstract": "Understanding CNN, RNN and transformers."
-    },
-    {
-        "id": 3,
-        "title": "Retrieval Augmented Generation",
-        "category": "Generative AI",
-        "author": "Author C",
-        "year": 2025,
-        "abstract": "Combining information retrieval with LLMs."
-    }
-]
+app.config["DATABASE"] = str(DATABASE)
+init_db(app.config["DATABASE"])
 
 
 @app.route("/")
@@ -42,31 +20,43 @@ def about():
     return render_template("about.html")
 
 
+# Display and search papers
 @app.route("/papers")
 def papers():
 
     query = request.args.get("q", "").strip()
 
-    filtered_papers = [
-        paper for paper in PAPERS
-        if query.lower() in paper["title"].lower()
-        or query.lower() in paper["category"].lower()
-    ]
+    with closing(get_db_connection(app.config["DATABASE"])) as conn:
+        if query:
+            all_papers = conn.execute(
+                """
+                SELECT * FROM papers
+                WHERE title LIKE ? OR category LIKE ?
+                ORDER BY id DESC
+                """,
+                (f"%{query}%", f"%{query}%")
+            ).fetchall()
+        else:
+            all_papers = conn.execute(
+                "SELECT * FROM papers ORDER BY id DESC"
+            ).fetchall()
 
     return render_template(
         "papers.html",
-        papers=filtered_papers,
+        papers=all_papers,
         query=query
     )
 
 
+# Display individual paper details
 @app.route("/papers/<int:paper_id>")
 def paper_details(paper_id):
 
-    paper = next(
-        (p for p in PAPERS if p["id"] == paper_id),
-        None
-    )
+    with closing(get_db_connection(app.config["DATABASE"])) as conn:
+        paper = conn.execute(
+            "SELECT * FROM papers WHERE id = ?",
+            (paper_id,)
+        ).fetchone()
 
     if paper is None:
         abort(404)
@@ -76,51 +66,74 @@ def paper_details(paper_id):
         paper=paper
     )
 
+
+# Add a new paper
 @app.route("/add-paper", methods=["GET", "POST"])
 def add_paper():
+
     if request.method == "POST":
+
         title = request.form.get("title", "").strip()
-        author = request.form.get("author", "").strip()
         category = request.form.get("category", "").strip()
+        author = request.form.get("author", "").strip()
         year = request.form.get("year", "").strip()
         abstract = request.form.get("abstract", "").strip()
 
-        if not all([title, author, category, year, abstract]):
-            return render_template(
-                "add_paper.html",
-                error="All fields are required."
-            ),400
+        errors = []
+        if not title:
+            errors.append("Enter a paper title.")
+        if not category:
+            errors.append("Enter a category.")
+        if not author:
+            errors.append("Enter the author.")
+        if not abstract:
+            errors.append("Enter an abstract.")
 
         try:
             year = int(year)
-            if year < 1900 or year > date.today().year:
-                raise ValueError
         except ValueError:
+            errors.append("Enter a valid publication year.")
+            year = None
+
+        if year is not None and not 1900 <= year <= date.today().year:
+            errors.append(
+                f"Year must be between 1900 and {date.today().year}."
+            )
+
+        if errors:
             return render_template(
                 "add_paper.html",
-                error="Year must be a valid integer between 1900 and the current year."
-            ),400
+                errors=errors,
+                form_data=request.form,
+                current_year=date.today().year
+            ), 400
 
-        categories = ["Machine Learning", "Deep Learning", "Generative AI", "Data Science", "Computer Vision", "Natural Language Processing", "Robotics", "Other"]
-        if category not in categories:
-            return render_template(
-                "add_paper.html",
-                error="Category must be one of the predefined categories."
-            ),400
+        with closing(get_db_connection(app.config["DATABASE"])) as conn:
+            with conn:
+                cursor = conn.execute(
+                    """
+                    INSERT INTO papers (title, category, author, year, abstract)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (title, category, author, year, abstract)
+                )
+                paper_id = cursor.lastrowid
 
-        new_paper ={
-            "id": max((p["id"] for p in PAPERS), default=0) + 1,
-            "title": title,
-            "author": author,
-            "category": category,
-            "year": year,
-            "abstract": abstract
-        }
-        PAPERS.append(new_paper)
+        if paper_id is None:
+            raise RuntimeError("The paper was saved without a database ID.")
 
-        return redirect(url_for("papers"))
-    return render_template("add_paper.html")
+        return redirect(
+            url_for("paper_details", paper_id=paper_id),
+            code=303
+        )
 
-        
+    return render_template(
+        "add_paper.html",
+        errors=[],
+        form_data={},
+        current_year=date.today().year
+    )
+
+
 if __name__ == "__main__":
     app.run(debug=True)
