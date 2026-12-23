@@ -11,8 +11,11 @@ from flask import (
     redirect,
     render_template,
     request,
-    url_for,
+    url_for
 )
+
+from flask_login import login_required, current_user
+
 from flask_migrate import Migrate
 
 from flask_login import (
@@ -317,6 +320,90 @@ def logout():
     logout_user()
     flash("You have been logged out.", "success")
     return redirect(url_for("login"))
+
+
+@app.route("/papers/<int:paper_id>/edit", methods=["GET","POST"])
+@login_required
+def edit_paper(paper_id):
+    paper=Paper.query.filter_by(
+        id=paper_id, user_id=current_user.id
+    ).first_or_404()
+
+    if request.method=="POST":
+        title=request.form.get("title", "").strip()
+        category=request.form.get("category", "").strip()
+        author=request.form.get("author", "").strip()
+        year=request.form.get("year", "").strip()
+        abstract=request.form.get("abstract", "").strip()
+
+        errors=[]
+
+        if not title:
+            errors.append("Enter a paper title.")
+
+        if not category:
+            errors.append("Enter a category.")
+
+        if not author:
+            errors.append("Enter the author.")
+
+        if not abstract:
+            errors.append("Enter an abstract.")
+
+        try:
+            year=int(year)
+        except (ValueError, TypeError):
+            errors.append("Enter a valid publication year.")
+            year=None
+
+        current_year=date.today().year
+
+        if year is not None and not 1900 <= year <= current_year:
+            errors.append(
+                f"Year must be between 1900 and {current_year}."
+            )
+
+        if errors:
+            return render_template(
+                "edit_paper.html",
+                paper=paper,
+                errors=errors,
+                form_data=request.form,
+                current_year=current_year
+            ), 400
+
+        paper.title=title
+        paper.category=category
+        paper.author=author
+        paper.year=year
+        paper.abstract=abstract
+
+        db.session.commit()
+        flash("Paper updated successfully.", "success")
+        return redirect(url_for("paper_details", paper_id=paper.id))
+    return render_template(
+        "edit_paper.html",
+        paper=paper,
+        errors=[],
+        current_year=date.today().year
+    )
+
+@app.route("/papers/<int:paper_id>/delete", methods=["POST"])
+@login_required
+def delete_paper(paper_id):
+
+    paper = Paper.query.filter_by(
+        id=paper_id,
+        user_id=current_user.id
+    ).first_or_404()
+
+    db.session.delete(paper)
+    db.session.commit()
+
+    flash("Paper deleted successfully!", "success")
+
+    return redirect(url_for("papers"))
+
 
 
 if __name__ == "__main__":

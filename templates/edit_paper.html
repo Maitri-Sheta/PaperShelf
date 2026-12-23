@@ -1,0 +1,77 @@
+
+{% extends "base.html" %}
+
+{% block title %}Edit Paper - PaperShelf{% endblock %}
+
+{% block content %}
+
+<div class="container">
+
+    <h2 class="mb-4">Edit Research Paper</h2>
+
+    {% for error in errors %}
+        <div class="alert alert-danger">{{ error }}</div>
+    {% endfor %}
+
+    <form method="POST">
+
+        <div class="mb-3">
+            <label class="form-label">Paper Title</label>
+            <input type="text"
+                   name="title"
+                   class="form-control"
+                   value="{{ request.form.get('title', paper.title) }}"
+                   required>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Category</label>
+            <input type="text"
+                   name="category"
+                   class="form-control"
+                   value="{{ request.form.get('category', paper.category) }}"
+                   required>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Author</label>
+            <input type="text"
+                   name="author"
+                   class="form-control"
+                   value="{{ request.form.get('author', paper.author) }}"
+                   required>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Publication Year</label>
+            <input type="number"
+                   name="year"
+                   class="form-control"
+                   min="1900"
+                   max="{{ current_year }}"
+                   value="{{ request.form.get('year', paper.year) }}"
+                   required>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label">Abstract</label>
+            <textarea name="abstract"
+                      class="form-control"
+                      rows="6"
+                      required>{{ request.form.get('abstract', paper.abstract) }}</textarea>
+        </div>
+
+        <button type="submit" class="btn btn-primary">
+            Save Changes
+        </button>
+
+        <a href="{{ url_for('paper_details', paper_id=paper.id) }}"
+           class="btn btn-secondary">
+            Cancel
+        </a>
+
+    </form>
+
+</div>
+
+{% endblock %}
