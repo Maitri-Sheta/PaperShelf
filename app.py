@@ -14,6 +14,7 @@ from flask import (
     url_for,
 )
 from flask_migrate import Migrate
+
 from flask_login import (
     LoginManager,
     current_user,
@@ -76,6 +77,7 @@ def papers():
 
     if query:
         all_papers = Paper.query.filter(
+            Paper.user_id == current_user.id,
             db.or_(
                 Paper.title.ilike(f"%{query}%"),
                 Paper.category.ilike(f"%{query}%")
@@ -83,9 +85,7 @@ def papers():
         ).order_by(Paper.id.desc()).all()
 
     else:
-        all_papers = Paper.query.order_by(
-            Paper.id.desc()
-        ).all()
+        all_papers = Paper.query.filter_by(user_id = current_user.id).order_by(Paper.id.desc()).all()
 
     return render_template(
         "papers.html",
@@ -98,7 +98,7 @@ def papers():
 @app.route("/papers/<int:paper_id>")
 def paper_details(paper_id):
 
-    paper = db.session.get(Paper, paper_id)
+    paper = Paper.query.filter_by(id=paper_id, user_id=current_user.id).first()
 
     if paper is None:
         abort(404)
@@ -111,6 +111,7 @@ def paper_details(paper_id):
 
 # Add a new paper
 @app.route("/add-paper", methods=["GET", "POST"])
+@login_required
 def add_paper():
 
     if request.method == "POST":
@@ -161,7 +162,8 @@ def add_paper():
             category=category,
             author=author,
             year=year,
-            abstract=abstract
+            abstract=abstract,
+            user_id=current_user.id
         )
 
         try:
